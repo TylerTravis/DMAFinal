@@ -177,10 +177,10 @@ def make_location_maps(source='data/fcc_comments.csv', output_dir='fcc_maps'):
 			mapped = places['filings'].sum()
 			top = places[places['filings'] > 0].nlargest(TOP_N, 'filings')
 
-			summary = f'Mapped filings\n{mapped:,} - {mapped / total:.1%}\n\nTop five locations\n'
+			summary = f'Mapped filings\n{mapped:,} - {mapped / total:.1%}\n\nTop Ten locations\n'
 
 			for place in top.itertuples():
-				summary += f'\n{place.label} {place.filings:,}'
+				summary += f'\n{place.label} - {place.filings:,}'
 
 			fig.text(
 				0.75,
