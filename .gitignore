@@ -3,3 +3,17 @@
 .idea/
 data/fcc_comments.csv
 data/fcc_comments.csv.zip
+
+data/
+*.zip
+fcc_combined_features.csv
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.ipynb_checkpoints/
+
+# macOS & VS Code system files
+.DS_Store
+.vscode/
