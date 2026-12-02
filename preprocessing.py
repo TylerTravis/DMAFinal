@@ -1,9 +1,9 @@
+from dotenv import load_dotenv
+import os
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 import zipcodes
 from counties_and_votes import county_key, county_winners
 import pandas as pd
-from dotenv import load_dotenv
-import os
 from zip_income import income_by_zip
 
 load_dotenv()

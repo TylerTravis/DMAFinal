@@ -51,8 +51,12 @@ X = [features(text, analyzer.polarity_scores(text)["compound"]) for text in trai
 model = LogisticRegression().fit(X, training["nn_stance"] == "favor")
 
 # Score
-chunks = pd.read_csv("data/fcc_combined_features.csv", chunksize=50000,
-                     dtype=str, keep_default_na=False)
+chunks = pd.read_csv(
+	"data/fcc_combined_features.csv",
+	chunksize=50000,
+	dtype=str,
+	keep_default_na=False
+)
 
 for i, chunk in enumerate(chunks):
 	texts = chunk.drop_duplicates("comment_text").set_index("comment_text")
@@ -61,6 +65,7 @@ for i, chunk in enumerate(chunks):
 	source = pd.Series("reviewed", index=texts.index)
 
 	new = stance.isna() & (texts.index.str.strip() != "")
+
 	if new.any():
 		X = [features(text, tone) for text, tone in texts.loc[new, "sentiment_score"].items()]
 		probability = model.predict_proba(X)[:, 1]

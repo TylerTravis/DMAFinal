@@ -34,6 +34,7 @@ def income_by_zip(cache_path="data/zip_income_2017.csv"):
 
 	amounts = income.set_index("zip_code", verify_integrity=True)["median_household_income"]
 	amounts = pd.to_numeric(amounts).astype("Int64")
+
 	return amounts.where(amounts >= 0)
 
 
