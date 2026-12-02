@@ -17,6 +17,7 @@ ZIP_PATH =  Path("data/fcc_cleaned.zip")
 OUT_DIR = Path("fcc_outputs")
 OUT_DIR.mkdir(exist_ok=True)
 
+
 # removed some columns to reduce memory usage and focus on relevant features
 use_cols = ["date_received", "city","state", "zip_code", "comment_id", "comment_text", 
             "sentiment_score", "nn_stance", "nn_stance_score", "stance_source"
@@ -46,8 +47,65 @@ df["nn_stance"] = df["nn_stance"].str.strip().str.lower()
 df["stance_source"] = df["stance_source"].str.strip().str.lower()
 
 
+# Time Chart: Weekly counts of favor/oppose/unclear comments over 2017 (majority of comments)
 
-# auditing vader --> checking how well Vader does in comparison with our reviewed labels
+df["day"] = pd.to_datetime(df["date_received"], errors="coerce").dt.date
+
+# using weeks instead of days to reduce noise and make trends more visible
+weekly_df = (
+    df.dropna(subset=["day", "nn_stance"]).groupby([pd.Grouper(key="day", freq="W"), "nn_stance"])
+    .size()
+    .unstack(fill_value=0)
+    .loc["2017-04-01":"2017-12-31"]
+)
+
+for col in ["favor", "oppose", "unclear"]:
+    if col not in weekly.columns:
+        weekly[col] = 0
+
+
+# Time Chart Display
+fig, ax = plt.subplots(figsize=(11.5, 5.2))
+ax.plot(weekly.index, weekly["favor"], label="Favor Net Neutrality (Keep Title II)", color="#08589e", lw=2.4)
+ax.plot(weekly.index, weekly["oppose"], label="Oppose Net Neutrality (Repeal Title II)", color="#4eb3d3", lw=2.4)
+ax.plot(weekly.index, weekly["unclear"], label="Unclear / Neutral", color="#7bccc4", lw=1.6, ls="--")
+
+ax.set_title("FCC Net Neutrality Comment Stance Over Time (Weekly, 2017 Docket 17-108)")
+ax.set_ylabel("Weekly Comment Filings")
+ax.legend(loc="upper right", frameon=True)
+fig.tight_layout()
+fig.savefig(OUT_DIR / "01_stance_over_time.png", dpi=300)
+plt.close(fig)
+
+
+# Sentiment by Zip Code
+
+df["z5"] = df["zip_code"].str.replace(r"\D", "", regex=True).str[:5].str.zfill(5)
+valid_z = df[(df["z5"].str.len() == 5) & df["nn_stance_score"].notna()]
+
+zip_df = (
+    valid_z.groupby("z5", as_index=False)
+    .agg(
+        city=("city", "first"),
+        state=("state", "first"),
+        total_comments=("nn_stance_score", "count"),
+        mean_nn_score=("nn_stance_score", "mean"),
+        mean_vader_score=("sentiment_score", "mean"),
+        pct_favor=("nn_stance", lambda s: (s == "favor").mean()),
+        pct_oppose=("nn_stance", lambda s: (s == "oppose").mean())
+    )
+    .sort_values("total_comments", ascending=False)
+)
+
+active_zips = zip_df[zip_df["total_comments"] >= 50].copy()
+top15 = active_zips.head(15).iloc[::-1]
+
+
+
+
+
+
+# auditing vader: checking how well Vader does in comparison with our reviewed labels
 reviewed_df = df[df["stance_source"] == "reviewed"].dropna(
     subset=["nn_stance", "nn_stance_score", "sentiment_score"]
 )
@@ -63,44 +121,8 @@ cm = confusion_matrix(
     reviewed_df["nn_stance"], reviewed_df["vader_pred"], labels=labels
 )
 
+# Confusion Matrix Display
 
-
-
-
-# checks:
-# print("\n--- VADER VS. SUPERVISED STANCE AUDIT (REVIEWED TOP-100) ---")
-# print(audit_df.to_string(index=False))
-
-# Time Chart: Daily counts of favor/oppose/unclear comments over 2017 (majority of comments)
-
-df["day"] = pd.to_datetime(df["date_received"], errors="coerce").dt.date
-daily_df = (
-    df.dropna(subset=["day", "nn_stance"]).groupby(["day", "nn_stance"])
-    .size()
-    .unstack(fill_value=0)
-)
-
-# daily_df.to_csv(OUT_DIR / "daily_stance_timeline.csv")
-
-# Sentiment by Zip Code
-
-df["z5"] = df["zip_code"].str.replace(r"\D", "", regex=True).str[:5].str.zfill(5)
-valid_z = df[(df["z5"].str.len() == 5) & df["nn_stance_score"].notna()]
-
-
-zip_df = (
-    valid_z.groupby("z5", as_index=False)
-    .agg(
-        total_comments=("nn_stance_score", "count"),
-        mean_nn_score=("nn_stance_score", "mean"),
-        mean_vader_score=("sentiment_score", "mean"),
-        pct_favor=("nn_stance", lambda s: (s == "favor").mean()),
-        pct_oppose=("nn_stance", lambda s: (s == "oppose").mean())
-    )
-    .sort_values("total_comments", ascending=False)
-)
-
-# zip_df.to_csv(OUT_DIR / "sentiment_by_zip.csv", index=False)
 
 
 
