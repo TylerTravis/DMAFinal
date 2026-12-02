@@ -10,3 +10,12 @@ Download the cleaned CSV with that counts and removes duplicates here (reduced b
 https://drive.google.com/file/d/1yktS8huVSUfa1P__ytMC4lOcHHZwsXf5/view?usp=sharing
 (3800685, 4)
 ['submission_ids', 'comment_ids', 'comment_text', 'count']
+
+Download the cleaned CSV with that counts and removes duplicates here:
+https://drive.google.com/file/d/1p4of5KzsmdppP0kiIrmSJ9GnhRZ-gOfe/view?usp=sharing
+[date_received, city, state, zip_code, comment_id, comment_text, sentiment_score, county, winning_party, median_household_income, county_median_zip_income, county_unique_comments, county_unique_comments_share, comment_length, nn_stance, nn_stance_score, stance_source]
+To Generate the DataFrame with all features included, run the following files in order:
+
+1. preprocessing.py
+2. sentiment.py
+3. cleaning.py

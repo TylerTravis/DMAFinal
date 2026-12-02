@@ -5,6 +5,7 @@ import pandas as pd
 import matplotlib.pyplot as plt
 from fcc_heat_maps import make_location_maps
 
+
 # Env Vars
 load_dotenv()
 TOP_N = os.getenv("TOP_N")
@@ -12,39 +13,38 @@ TOP_N = os.getenv("TOP_N")
 # Input NN or BBB for different workflows
 WORKFLOW = 'NN'
 
-# ADD DOCKETS HERE
-docket_IDs = [
-	# Revision to Regulations Regarding Oil and Gas Leasing; Stipulations and Information Notices
-	"BLM-2025-0140",
-	# Guidance on Eligible Investments for Trump Accounts
-	"IRS-2026-1090"
-]
-
-docket_dfs = {docket_ID: comments_for_docket(docket_ID) for docket_ID in docket_IDs}
-
-def merge_dockets(docket_dfs):
-	if isinstance(docket_dfs, dict):
-		dfs = []
-		for i, (docket_id, df) in enumerate(docket_dfs.items()):
-			df.assign(docket_id=docket_id, docket_index=i)
-			dfs.append(df)
-
-	elif isinstance(docket_dfs, list):
-		dfs = []
-		for i, df in enumerate(docket_dfs):
-			df.assign(docket_id=i, docket_index=i)
-			dfs.append(df)
-
-	else:
-		raise TypeError("Expected a list or dictionary of DataFrames.")
-
-	if not dfs:
-		raise ValueError("No DataFrames or empty DataFrames were provided.")
-
-	return pd.concat(dfs, ignore_index=True)
-
-
 if WORKFLOW == 'BBB':
+	# ADD DOCKETS HERE
+	docket_IDs = [
+		# Revision to Regulations Regarding Oil and Gas Leasing; Stipulations and Information Notices
+		"BLM-2025-0140",
+		# Guidance on Eligible Investments for Trump Accounts
+		"IRS-2026-1090"
+	]
+
+	docket_dfs = {docket_ID: comments_for_docket(docket_ID) for docket_ID in docket_IDs}
+
+	def merge_dockets(docket_dfs):
+		if isinstance(docket_dfs, dict):
+			dfs = []
+			for i, (docket_id, df) in enumerate(docket_dfs.items()):
+				df.assign(docket_id=docket_id, docket_index=i)
+				dfs.append(df)
+
+		elif isinstance(docket_dfs, list):
+			dfs = []
+			for i, df in enumerate(docket_dfs):
+				df.assign(docket_id=i, docket_index=i)
+				dfs.append(df)
+
+		else:
+			raise TypeError("Expected a list or dictionary of DataFrames.")
+
+		if not dfs:
+			raise ValueError("No DataFrames or empty DataFrames were provided.")
+
+		return pd.concat(dfs, ignore_index=True)
+
 	merged_df = merge_dockets(docket_dfs)
 elif WORKFLOW == 'NN':
 	# Net Neutrality FCC Comments (24MM)
@@ -99,7 +99,9 @@ elif WORKFLOW == 'NN':
 
 		fig.tight_layout()
 
-	plt.show()
+	# plt.show()
+
+	# Filter unnnecessary information
 
 	# Heat Maps
 	make_location_maps(fcc_df)

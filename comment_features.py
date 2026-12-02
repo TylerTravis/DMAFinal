@@ -29,5 +29,7 @@ fcc_df["county_unique_comment_share"] = (
 # Count characters, including spaces and punctuation
 fcc_df["comment_length"] = comments.str.len()
 
+print(fcc_df.shape)
+
 # Export as CSV
 fcc_df.to_csv("data/fcc_combined_features.csv", index=False)
