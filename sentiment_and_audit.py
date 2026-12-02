@@ -75,7 +75,7 @@ ax.set_title("FCC Net Neutrality Comment Stance Over Time (Weekly, 2017 Docket 1
 ax.set_ylabel("Weekly Comment Filings")
 ax.legend(loc="upper right", frameon=True)
 fig.tight_layout()
-fig.savefig(OUT_DIR / "01_stance_over_time.png", dpi=300)
+fig.savefig(OUT_DIR / "stance_over_time.png", dpi=300)
 plt.close(fig)
 # might add some highlighted events to the chart later, like important milestones.
 
@@ -105,13 +105,16 @@ top15 = active_zips.head(15).iloc[::-1]
 # grouped horizontal bar chart comparing the supervised nn_stance vs VADER
 fig, ax = plt.subplots(figsize=(9, 6))
 y_pos = np.arange(len(top15))
+
 ax.barh(y_pos + 0.18, top15["mean_nn_score"], height=0.35, label="Supervised NN Stance [-1, +1]")
 ax.barh(y_pos - 0.18, top15["mean_vader_score"], height=0.35, label="Baseline VADER Score [-1, +1]")
+
 ax.set_yticks(y_pos)
 ax.set_yticklabels(
     [f"{z} ({c.title()}, {s} | n={n:,})" for z, c, s, n in zip(top15["z5"], top15["city"], top15["state"], top15["total_comments"])],
     fontsize=9
 )
+
 ax.axvline(0, color="black", lw=0.8)
 ax.set_xlim(-1.05, 1.05)
 ax.set_xlabel("Mean Score (-1 = Oppose NN, +1 = Favor NN)")
@@ -125,9 +128,11 @@ plt.close(fig)
 # Histogram illustrating how mean stance is distributed across all active US ZIPs
 fig, ax = plt.subplots(figsize=(8.5, 5.5))
 ax.hist(active_zips["mean_nn_score"], bins=40, alpha=0.88, edgecolor="white")
+
 med_score = active_zips["mean_nn_score"].median()
 ax.axvline(med_score, color=gnbu(0.95), ls="--", lw=2.0, label=f"Median ZIP Score: {med_score:.2f}")
 ax.axvline(0, color="black", lw=0.8)
+
 ax.set_xlabel("Mean Net Neutrality Stance Score per ZIP [-1, +1]")
 ax.set_ylabel("Number of U.S. ZIP Codes (n >= 50 filings)")
 ax.set_title(f"Stance Distribution Across {len(active_zips):,} Active ZIP Codes")
@@ -157,10 +162,19 @@ for frame in (reviewed_unique, reviewed_df):
 
 labels = ["favor", "oppose", "unclear"]
 display_labels = ["Favor", "Oppose", "Unclear"]
-fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
+fig, ax = plt.subplots(figsize=(6, 5))
 cm = confusion_matrix(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], labels=labels)
+ConfusionMatrixDisplay(cm_unique, display_labels=display_labels).plot(ax=ax, cmap="GnBu", colorbar=False)
 
+acc_u = accuracy_score(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"])
+f1_u = f1_score(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], average="macro", zero_division=0)
+ax.set_title(f"Baseline VADER vs. Reviewed Comments (n={len(reviewed_unique)})\nAccuracy: {acc_u:.1%} | Macro F1: {f1_u:.2f}")
+ax.set_xlabel("Baseline VADER Prediction")
+ax.set_ylabel("Human-Reviewed True Stance")
+fig.tight_layout()
+fig.savefig(OUT_DIR / "vader_cm_unique.png", dpi=300)
+plt.close(fig)
 
 
 
