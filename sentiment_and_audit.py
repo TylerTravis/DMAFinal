@@ -20,50 +20,96 @@ OUT_DIR.mkdir(exist_ok=True)
 
 
 # removed some columns to reduce memory usage and focus on relevant features
-use_cols = ["date_received", "city","state", "zip_code", "comment_id", "comment_text", 
+use_cols = ["date_received", "city","state", "zip_code", "comment_text", 
             "sentiment_score", "nn_stance", "nn_stance_score", "stance_source"
 ]
 
-
-
 dtypes = {
     "date_received": str, "city": str, "state": str, "zip_code": str,
-    "comment_id": str, "comment_text": str, "nn_stance": str, "stance_source": str
+    "comment_text": str, "nn_stance": str, "stance_source": str
 }
 
+weekly_parts = []
+zip_parts = []
+reviewed_parts = []
+total_rows = 0
+
+# load the data in chunks to reduce memory usage, since the full dataset is ~1.3M rows and can exceed RAM limits
+    # FAR exceeded my RAM limit when I tried to load the full dataset at once, 
+    # so this is a workaround to process it in smaller chunks :/
+
+
+print("Streaming data in 500k-row chunks (low RAM mode)...", flush=True)
 with zipfile.ZipFile(ZIP_PATH) as zf:
     csv_members = [n for n in zf.namelist() if n.endswith(".csv") and not n.startswith("__MACOSX")]
     with zf.open(csv_members[0]) as f:
-        df = pd.read_csv(f, usecols=use_cols, dtype=dtypes)
+        for i, chunk in enumerate(pd.read_csv(f, usecols=use_cols, dtype=dtypes, chunksize=500_000), start=1):
+            total_rows += len(chunk)
 
+            chunk["sentiment_score"] = pd.to_numeric(chunk["sentiment_score"], errors="coerce")
+            chunk["nn_stance_score"] = pd.to_numeric(chunk["nn_stance_score"], errors="coerce")
+            chunk["state"] = chunk["state"].str.strip().str.upper()
+            chunk["nn_stance"] = chunk["nn_stance"].str.strip().str.lower()
+            chunk["stance_source"] = chunk["stance_source"].str.strip().str.lower()
+
+            rev = chunk[chunk["stance_source"] == "reviewed"].dropna(
+                subset=["comment_text", "nn_stance", "sentiment_score"]
+            )[["comment_text", "nn_stance", "sentiment_score"]]
+            if not rev.empty:
+                reviewed_parts.append(rev)
+
+            chunk = chunk.drop(columns=["comment_text"])
+
+            day = pd.to_datetime(chunk["date_received"], errors="coerce")
+            valid_t = chunk.assign(day=day).dropna(subset=["day", "nn_stance"])
+            valid_t = valid_t[(valid_t["day"] >= "2017-04-01") & (valid_t["day"] <= "2017-12-31")]
+            if not valid_t.empty:
+                w = (
+                    valid_t.groupby([pd.Grouper(key="day", freq="W"), "nn_stance"])
+                    .size()
+                    .unstack(fill_value=0)
+                )
+                weekly_parts.append(w)
+
+            z5 = chunk["zip_code"].str.replace(r"\D", "", regex=True).str[:5].str.zfill(5)
+            valid_z = chunk.assign(z5=z5)[(z5.str.len() == 5) & chunk["nn_stance_score"].notna()]
+            if not valid_z.empty:
+                zp = valid_z.groupby("z5", as_index=False).agg(
+                    city=("city", "first"),
+                    state=("state", "first"),
+                    total_comments=("nn_stance_score", "count"),
+                    sum_nn=("nn_stance_score", "sum"),
+                    sum_vader=("sentiment_score", "sum"),
+                    vader_count=("sentiment_score", "count"),
+                )
+                zip_parts.append(zp)
+
+            if i % 5 == 0:
+                print(f"  Processed {total_rows:,} rows...", flush=True)
 
 # Makes sure stray/corrupted entries become NaN via coercing 
-df["sentiment_score"] = pd.to_numeric(df["sentiment_score"], errors="coerce")
-df["nn_stance_score"] = pd.to_numeric(df["nn_stance_score"], errors="coerce")
+# df["sentiment_score"] = pd.to_numeric(df["sentiment_score"], errors="coerce")
+# df["nn_stance_score"] = pd.to_numeric(df["nn_stance_score"], errors="coerce")
 
 
-# normalize string columns to help with merging
-df["state"] = df["state"].str.strip().str.upper() # Los Angeles --> los angeles 
-df["nn_stance"] = df["nn_stance"].str.strip().str.lower()
-df["stance_source"] = df["stance_source"].str.strip().str.lower()
+# # normalize string columns to help with merging
+# df["state"] = df["state"].str.strip().str.upper() # Los Angeles --> los angeles 
+# df["nn_stance"] = df["nn_stance"].str.strip().str.lower()
+# df["stance_source"] = df["stance_source"].str.strip().str.lower()
 
 
 # Time Chart: Weekly counts of favor/oppose/unclear comments over 2017 (majority of comments)
 
-df["day"] = pd.to_datetime(df["date_received"], errors="coerce")
+# df["day"] = pd.to_datetime(df["date_received"], errors="coerce")
 
 # using weeks instead of days to reduce noise and make trends more visible
 weekly_df = (
-    df.dropna(subset=["day", "nn_stance"]).groupby([pd.Grouper(key="day", freq="W"), "nn_stance"])
-    .size()
-    .unstack(fill_value=0)
-    .loc["2017-04-01":"2017-12-31"]
+    pd.concat(weekly_parts).groupby(level=0).sum().sort_index()
 )
 
 for col in ["favor", "oppose", "unclear"]:
     if col not in weekly_df.columns:
         weekly_df[col] = 0
-
 
 
 # Time Chart Display
@@ -84,20 +130,26 @@ plt.close(fig)
 
 # Sentiment by Zip Code
 
-df["z5"] = df["zip_code"].str.replace(r"\D", "", regex=True).str[:5].str.zfill(5)
-valid_z = df[(df["z5"].str.len() == 5) & df["nn_stance_score"].notna()]
 
 zip_df = (
-    valid_z.groupby("z5", as_index=False)
+pd.concat(zip_parts)
+    .groupby("z5", as_index=False)
     .agg(
         city=("city", "first"),
         state=("state", "first"),
-        total_comments=("nn_stance_score", "count"),
-        mean_nn_score=("nn_stance_score", "mean"),
-        mean_vader_score=("sentiment_score", "mean"),
+        total_comments=("total_comments", "sum"),
+        sum_nn=("sum_nn", "sum"),
+        sum_vader=("sum_vader", "sum"),
+        vader_count=("vader_count", "sum"),
     )
-    .sort_values("total_comments", ascending=False)
 )
+
+zip_df["mean_nn_score"] = zip_df["sum_nn"] / zip_df["total_comments"]
+zip_df["mean_vader_score"] = zip_df["sum_vader"] / zip_df["vader_count"].replace(0, np.nan)
+zip_df = zip_df.sort_values("total_comments", ascending=False)
+
+# df["z5"] = df["zip_code"].str.replace(r"\D", "", regex=True).str[:5].str.zfill(5)
+# valid_z = df[(df["z5"].str.len() == 5) & df["nn_stance_score"].notna()]
 
 active_zips = zip_df[zip_df["total_comments"] >= 50].copy()
 top15 = active_zips.head(15).iloc[::-1]
@@ -147,9 +199,7 @@ plt.close(fig)
 # Confusion Matrix Display
 
 # auditing vader: checking how well Vader does in comparison with our reviewed labels
-reviewed_df = df[df["stance_source"] == "reviewed"].dropna(
-    subset=["comment_text", "nn_stance", "sentiment_score"]
-).copy()
+reviewed_df = pd.concat(reviewed_parts, ignore_index=True)
 
 reviewed_unique = reviewed_df.groupby("comment_text", as_index=False).agg(
     nn_stance=("nn_stance", "first"),
@@ -157,9 +207,8 @@ reviewed_unique = reviewed_df.groupby("comment_text", as_index=False).agg(
     filings=("nn_stance", "count")
 )
 
-for frame in (reviewed_unique, reviewed_df):
-    s = frame["sentiment_score"]
-    frame["vader_pred"] = np.where(s >= 0.05, "favor", np.where(s <= -0.05, "oppose", "unclear"))
+s = reviewed_unique["sentiment_score"]
+reviewed_unique["vader_pred"] = np.where(s >= 0.05, "favor", np.where(s <= -0.05, "oppose", "unclear"))
 
 labels = ["favor", "oppose", "unclear"]
 display_labels = ["Favor", "Oppose", "Unclear"]
