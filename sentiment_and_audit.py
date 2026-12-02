@@ -3,8 +3,6 @@ import zipfile
 import numpy as np
 import pandas as pd
 import matplotlib.pyplot as plt
-from sklearn.linear_model import LogisticRegression
-from sklearn.model_selection import StratifiedKFold, cross_val_predict
 from sklearn.metrics import (
     ConfusionMatrixDisplay,
     accuracy_score,
@@ -12,6 +10,8 @@ from sklearn.metrics import (
     confusion_matrix,
     f1_score,
 )
+
+plt.rcParams["axes.prop_cycle"] = cycler(color=["#08589e", "#4eb3d3", "#7bccc4"])
 
 ZIP_PATH =  Path("data/fcc_cleaned.zip")
 OUT_DIR = Path("fcc_outputs")
@@ -49,7 +49,7 @@ df["stance_source"] = df["stance_source"].str.strip().str.lower()
 
 # Time Chart: Weekly counts of favor/oppose/unclear comments over 2017 (majority of comments)
 
-df["day"] = pd.to_datetime(df["date_received"], errors="coerce").dt.date
+df["day"] = pd.to_datetime(df["date_received"], errors="coerce")
 
 # using weeks instead of days to reduce noise and make trends more visible
 weekly_df = (
@@ -60,16 +60,16 @@ weekly_df = (
 )
 
 for col in ["favor", "oppose", "unclear"]:
-    if col not in weekly.columns:
-        weekly[col] = 0
+    if col not in weekly_df.columns:
+        weekly_df[col] = 0
 
 
 
 # Time Chart Display
 fig, ax = plt.subplots(figsize=(11.5, 5.2))
-ax.plot(weekly.index, weekly["favor"], label="Favor Net Neutrality (Keep Title II)", color="#08589e", lw=2.4)
-ax.plot(weekly.index, weekly["oppose"], label="Oppose Net Neutrality (Repeal Title II)", color="#4eb3d3", lw=2.4)
-ax.plot(weekly.index, weekly["unclear"], label="Unclear / Neutral", color="#7bccc4", lw=1.6, ls="--")
+ax.plot(weekly_df.index, weekly_df["favor"], label="Favor Net Neutrality (Keep Title II)", color="#08589e", lw=2.4)
+ax.plot(weekly_df.index, weekly_df["oppose"], label="Oppose Net Neutrality (Repeal Title II)", color="#4eb3d3", lw=2.4)
+ax.plot(weekly_df.index, weekly_df["unclear"], label="Unclear / Neutral", color="#7bccc4", lw=1.6, ls="--")
 
 ax.set_title("FCC Net Neutrality Comment Stance Over Time (Weekly, 2017 Docket 17-108)")
 ax.set_ylabel("Weekly Comment Filings")
@@ -111,7 +111,7 @@ ax.barh(y_pos - 0.18, top15["mean_vader_score"], height=0.35, label="Baseline VA
 
 ax.set_yticks(y_pos)
 ax.set_yticklabels(
-    [f"{z} ({c.title()}, {s} | n={n:,})" for z, c, s, n in zip(top15["z5"], top15["city"], top15["state"], top15["total_comments"])],
+    [f"{z} ({str(c).title()}, {s} | n={n:,})" for z, c, s, n in zip(top15["z5"], top15["city"], top15["state"], top15["total_comments"])],
     fontsize=9
 )
 
@@ -130,7 +130,7 @@ fig, ax = plt.subplots(figsize=(8.5, 5.5))
 ax.hist(active_zips["mean_nn_score"], bins=40, alpha=0.88, edgecolor="white")
 
 med_score = active_zips["mean_nn_score"].median()
-ax.axvline(med_score, color=gnbu(0.95), ls="--", lw=2.0, label=f"Median ZIP Score: {med_score:.2f}")
+ax.axvline(med_score, color="#084f91", ls="--", lw=2.0, label=f"Median ZIP Score: {med_score:.2f}")
 ax.axvline(0, color="black", lw=0.8)
 
 ax.set_xlabel("Mean Net Neutrality Stance Score per ZIP [-1, +1]")
@@ -163,8 +163,11 @@ for frame in (reviewed_unique, reviewed_df):
 labels = ["favor", "oppose", "unclear"]
 display_labels = ["Favor", "Oppose", "Unclear"]
 
+print("\n--- BASELINE VADER VS. REVIEWED COMMENTS (UNIQUE TEMPLATES) ---")
+print(classification_report(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], labels=labels, zero_division=0))
+
 fig, ax = plt.subplots(figsize=(6, 5))
-cm = confusion_matrix(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], labels=labels)
+cm_unique = confusion_matrix(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], labels=labels)
 ConfusionMatrixDisplay(cm_unique, display_labels=display_labels).plot(ax=ax, cmap="GnBu", colorbar=False)
 
 acc_u = accuracy_score(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"])
@@ -175,16 +178,6 @@ ax.set_ylabel("Human-Reviewed True Stance")
 fig.tight_layout()
 fig.savefig(OUT_DIR / "vader_cm_unique.png", dpi=300)
 plt.close(fig)
-
-
-
-
-
-
-
-
-
-
 
 
 
