@@ -64,6 +64,7 @@ for col in ["favor", "oppose", "unclear"]:
         weekly[col] = 0
 
 
+
 # Time Chart Display
 fig, ax = plt.subplots(figsize=(11.5, 5.2))
 ax.plot(weekly.index, weekly["favor"], label="Favor Net Neutrality (Keep Title II)", color="#08589e", lw=2.4)
@@ -76,6 +77,8 @@ ax.legend(loc="upper right", frameon=True)
 fig.tight_layout()
 fig.savefig(OUT_DIR / "01_stance_over_time.png", dpi=300)
 plt.close(fig)
+# might add some highlighted events to the chart later, like important milestones.
+
 
 
 # Sentiment by Zip Code
@@ -91,8 +94,6 @@ zip_df = (
         total_comments=("nn_stance_score", "count"),
         mean_nn_score=("nn_stance_score", "mean"),
         mean_vader_score=("sentiment_score", "mean"),
-        pct_favor=("nn_stance", lambda s: (s == "favor").mean()),
-        pct_oppose=("nn_stance", lambda s: (s == "oppose").mean())
     )
     .sort_values("total_comments", ascending=False)
 )
@@ -101,27 +102,67 @@ active_zips = zip_df[zip_df["total_comments"] >= 50].copy()
 top15 = active_zips.head(15).iloc[::-1]
 
 
+# grouped horizontal bar chart comparing the supervised nn_stance vs VADER
+fig, ax = plt.subplots(figsize=(9, 6))
+y_pos = np.arange(len(top15))
+ax.barh(y_pos + 0.18, top15["mean_nn_score"], height=0.35, label="Supervised NN Stance [-1, +1]")
+ax.barh(y_pos - 0.18, top15["mean_vader_score"], height=0.35, label="Baseline VADER Score [-1, +1]")
+ax.set_yticks(y_pos)
+ax.set_yticklabels(
+    [f"{z} ({c.title()}, {s} | n={n:,})" for z, c, s, n in zip(top15["z5"], top15["city"], top15["state"], top15["total_comments"])],
+    fontsize=9
+)
+ax.axvline(0, color="black", lw=0.8)
+ax.set_xlim(-1.05, 1.05)
+ax.set_xlabel("Mean Score (-1 = Oppose NN, +1 = Favor NN)")
+ax.set_title("Top 15 Most Active ZIP Codes: Supervised Stance vs. VADER")
+ax.legend(fontsize=9, loc="lower right")
+fig.tight_layout()
+fig.savefig(OUT_DIR / "top15_zips_stance_vs_vader.png", dpi=300)
+plt.close(fig)
+
+
+# Histogram illustrating how mean stance is distributed across all active US ZIPs
+fig, ax = plt.subplots(figsize=(8.5, 5.5))
+ax.hist(active_zips["mean_nn_score"], bins=40, alpha=0.88, edgecolor="white")
+med_score = active_zips["mean_nn_score"].median()
+ax.axvline(med_score, color=gnbu(0.95), ls="--", lw=2.0, label=f"Median ZIP Score: {med_score:.2f}")
+ax.axvline(0, color="black", lw=0.8)
+ax.set_xlabel("Mean Net Neutrality Stance Score per ZIP [-1, +1]")
+ax.set_ylabel("Number of U.S. ZIP Codes (n >= 50 filings)")
+ax.set_title(f"Stance Distribution Across {len(active_zips):,} Active ZIP Codes")
+ax.legend()
+fig.tight_layout()
+fig.savefig(OUT_DIR / "national_zip_distribution.png", dpi=300)
+plt.close(fig)
 
 
 
+# Confusion Matrix Display
 
 # auditing vader: checking how well Vader does in comparison with our reviewed labels
 reviewed_df = df[df["stance_source"] == "reviewed"].dropna(
-    subset=["nn_stance", "nn_stance_score", "sentiment_score"]
+    subset=["comment_text", "nn_stance", "sentiment_score"]
+).copy()
+
+reviewed_unique = reviewed_df.groupby("comment_text", as_index=False).agg(
+    nn_stance=("nn_stance", "first"),
+    sentiment_score=("sentiment_score", "first"),
+    filings=("nn_stance", "count")
 )
 
-s = reviewed_df["sentiment_score"]
-reviewed_df = reviewed_df.copy()
-reviewed_df["vader_pred"] = np.where(
-    s >= 0.05, "favor", np.where(s <= -0.05, "oppose", "unclear")
-)
+for frame in (reviewed_unique, reviewed_df):
+    s = frame["sentiment_score"]
+    frame["vader_pred"] = np.where(s >= 0.05, "favor", np.where(s <= -0.05, "oppose", "unclear"))
 
 labels = ["favor", "oppose", "unclear"]
-cm = confusion_matrix(
-    reviewed_df["nn_stance"], reviewed_df["vader_pred"], labels=labels
-)
+display_labels = ["Favor", "Oppose", "Unclear"]
+fig, axes = plt.subplots(1, 2, figsize=(12, 5))
 
-# Confusion Matrix Display
+cm = confusion_matrix(reviewed_unique["nn_stance"], reviewed_unique["vader_pred"], labels=labels)
+
+
+
 
 
 
