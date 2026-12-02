@@ -1,7 +1,7 @@
 import pandas as pd
 from pathlib import Path
 
-FILE_PATH =  "data/fcc_cleaned.zip"
+FILE_PATH =  "data/fcc_cleaned.csv.zip"
 df = pd.read_csv(FILE_PATH, nrows=5)
 print("Columns:", df.columns.tolist())
 print(df.head(2))

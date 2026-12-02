@@ -1,4 +1,5 @@
 from pathlib import Path
+from cycler import cycler
 import zipfile
 import numpy as np
 import pandas as pd
@@ -13,7 +14,7 @@ from sklearn.metrics import (
 
 plt.rcParams["axes.prop_cycle"] = cycler(color=["#08589e", "#4eb3d3", "#7bccc4"])
 
-ZIP_PATH =  Path("data/fcc_cleaned.zip")
+ZIP_PATH =  Path("data/fcc_cleaned.csv.zip")
 OUT_DIR = Path("fcc_outputs")
 OUT_DIR.mkdir(exist_ok=True)
 
@@ -32,7 +33,7 @@ dtypes = {
 
 with zipfile.ZipFile(ZIP_PATH) as zf:
     csv_members = [n for n in zf.namelist() if n.endswith(".csv") and not n.startswith("__MACOSX")]
-    with z.open(csv_members[0]) as f:
+    with zf.open(csv_members[0]) as f:
         df = pd.read_csv(f, usecols=use_cols, dtype=dtypes)
 
 
