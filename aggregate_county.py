@@ -1,6 +1,7 @@
 from pathlib import Path
 import numpy as np
 import pandas as pd
+from sklearn.metrics import ConfusionMatrixDisplay, classification_report, confusion_matrix
 
 CSV_PATH =  "data/fcc_cleaned.csv"
 OUT_DIR = Path("fcc_outputs")
@@ -34,18 +35,23 @@ df["nn_stance"] = df["nn_stance"].str.strip().str.lower()
 df["stance_source"] = df["stance_source"].str.strip().str.lower()
 
 # auditing vader --> checking how well Vader does in comparison with our reviewed labels
-
 reviewed_df = df[df["stance_source"] == "reviewed"].dropna(
     subset=["nn_stance", "nn_stance_score", "sentiment_score"]
 )
 
-audit_df = reviewed_df.groupby("nn_stance", as_index=False).agg(
-    comment_counts=("nn_stance_score", "count"),
-    mean_nn_stance_score=("nn_stance_score", "mean"),
-    mean_vader_score=("sentiment_score", "mean"),
+s = reviewed_df["sentiment_score"]
+reviewed_df = reviewed_df.copy()
+reviewed_df["vader_pred"] = np.where(
+    s >= 0.05, "favor", np.where(s <= -0.05, "oppose", "unclear")
 )
 
-audit_df.to_csv(OUT_DIR / "vader_vs_stance_audit.csv", index=False)
+labels = ["favor", "oppose", "unclear"]
+cm = confusion_matrix(
+    reviewed_df["nn_stance"], reviewed_df["vader_pred"], labels=labels
+)
+
+
+
 # checks:
 # print("\n--- VADER VS. SUPERVISED STANCE AUDIT (REVIEWED TOP-100) ---")
 # print(audit_df.to_string(index=False))
