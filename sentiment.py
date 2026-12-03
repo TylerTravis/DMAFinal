@@ -2,33 +2,29 @@ import pandas as pd
 from sklearn.linear_model import LogisticRegression
 from vaderSentiment.vaderSentiment import SentimentIntensityAnalyzer
 
-fcc_features_df = pd.read_csv('data/fcc_combined_features.csv')
-
 ANALYSIS = False
 
-if ANALYSIS:
-	# Generate CSV with top 100 most common comments
-	counts = fcc_features_df["comment_text"].value_counts()
-	top_comments = counts.head(100).rename_axis("comment_text").reset_index(name="filings")
+features_csv = "data/fcc_combined_features.csv"
 
+if ANALYSIS:
+	comments = pd.read_csv(features_csv, usecols=["comment_text"])["comment_text"]
+	counts = comments.value_counts().head(100)
+	top_comments = counts.rename_axis("comment_text").reset_index(name="filings")
 	top_comments["nn_stance"] = ""
 	top_comments.to_csv("data/nn_stance_review.csv", index=False)
 
-# Take that CSV and use it to label the rest of the dataset
-
-# Simple phrases for training
 phrases = [
-	"support net neutrality",
+  "support net neutrality",
 	"support strong net neutrality",
 	"title 2 oversight",
-	"title ii oversight",
+  "title ii oversight",
 	"keep title ii",
 	"protect net neutrality",
 	"don't kill net neutrality",
-	"repeal net neutrality",
+  "repeal net neutrality",
 	"repealing net neutrality",
 	"roll back title ii",
-	"repeal the",
+  "repeal the",
 	"government overreach",
 	"internet takeover",
 	"heavy-handed"
@@ -36,49 +32,63 @@ phrases = [
 
 
 def features(text, tone):
-	text = " ".join(text.lower().replace("’", "'").split())
-	return [phrase in text for phrase in phrases] + [float(tone)]
+	words = text.lower().replace("’", "'").split()
+	text = " ".join(words)
+
+	matches = [phrase in text for phrase in phrases]
+
+	return matches + [float(tone)]
 
 
-# Train on reviewed comments
-labels = pd.read_csv("data/nn_stance_labeled.csv", keep_default_na=False)
+labels = pd.read_csv(
+	"data/nn_stance_labeled.csv",
+	keep_default_na=False
+)
+
 reviewed = labels.set_index("comment_text")["nn_stance"]
 training = labels[labels["nn_stance"].isin(["favor", "oppose"])]
 
 analyzer = SentimentIntensityAnalyzer()
 
-X = [features(text, analyzer.polarity_scores(text)["compound"]) for text in training["comment_text"]]
-model = LogisticRegression().fit(X, training["nn_stance"] == "favor")
+training_features = []
 
-# Score
+for text in training["comment_text"]:
+	tone = analyzer.polarity_scores(text)["compound"]
+	training_features.append(features(text, tone))
+
+model = LogisticRegression().fit(training_features, training["nn_stance"] == "favor")
+
+stance_scores = {"favor": 1.0, "oppose": -1.0, "unclear": 0.0}
+
 chunks = pd.read_csv(
-	"data/fcc_combined_features.csv",
-	chunksize=50000,
+	features_csv,
 	dtype=str,
-	keep_default_na=False
+	keep_default_na=False,
+	chunksize=50_000
 )
 
 for i, chunk in enumerate(chunks):
-	texts = chunk.drop_duplicates("comment_text").set_index("comment_text")
-	stance = texts.index.to_series().map(reviewed)
-	score = stance.map({"favor": 1.0, "oppose": -1.0, "unclear": 0.0})
-	source = pd.Series("reviewed", index=texts.index)
+	text = chunk["comment_text"]
+	stance = text.map(reviewed)
+	predict = stance.isna() & (text.str.strip() != "")
 
-	new = stance.isna() & (texts.index.str.strip() != "")
+	chunk["nn_stance"] = stance.fillna("unclear")
+	chunk["nn_stance_score"] = stance.map(stance_scores)
+	chunk["stance_source"] = "blank"
+	chunk.loc[stance.notna(), "stance_source"] = "reviewed"
 
-	if new.any():
-		X = [features(text, tone) for text, tone in texts.loc[new, "sentiment_score"].items()]
-		probability = model.predict_proba(X)[:, 1]
+	if predict.any():
+		# Repeated comments use the first tone seen
+		distinct = chunk.loc[predict, ["comment_text", "sentiment_score"]]
+		distinct = distinct.drop_duplicates("comment_text")
+		inputs = [features(row.comment_text, row.sentiment_score) for row in distinct.itertuples()]
 
-		score.loc[new] = 2 * probability - 1
-		stance.loc[new] = ["favor" if p > 0.5 else "oppose" for p in probability]
-		source.loc[new] = "predicted"
+		probabilities = pd.Series(model.predict_proba(inputs)[:, 1], index=distinct["comment_text"])
+		p = text[predict].map(probabilities)
 
-	source.loc[stance.isna()] = "blank"
-
-	chunk["nn_stance"] = chunk["comment_text"].map(stance.fillna("unclear"))
-	chunk["nn_stance_score"] = chunk["comment_text"].map(score)
-	chunk["stance_source"] = chunk["comment_text"].map(source)
+		chunk.loc[predict, "nn_stance"] = ["favor" if value > 0.5 else "oppose" for value in p]
+		chunk.loc[predict, "nn_stance_score"] = 2 * p - 1
+		chunk.loc[predict, "stance_source"] = "predicted"
 
 	chunk.to_csv(
 		"data/fcc_with_stance.csv",
@@ -86,4 +96,3 @@ for i, chunk in enumerate(chunks):
 		mode="w" if i == 0 else "a",
 		header=(i == 0)
 	)
-

@@ -1,103 +1,91 @@
 import os
-import pandas as pd
-import requests
-from dotenv import load_dotenv
 import time
 from pathlib import Path
 
-# Console Display
-pd.set_option('display.max_columns', None)
-pd.set_option('display.width', 2000)
+import pandas as pd
+import requests
+from dotenv import load_dotenv
 
-# Env Vars
 load_dotenv()
 api_key = os.getenv("API_KEY")
 api_root = os.getenv("API_ROOT")
-
-# Path to Data
 data_path = Path(__file__).resolve().parent / "data"
+pd.set_option("display.max_columns", None)
+pd.set_option("display.width", 2000)
+
 
 def get(endpoint, params=None):
-	# API rejects requests that are too frequent
 	time.sleep(4)
+
 	response = requests.get(
-	f"{api_root}{endpoint}",
-	headers={
-		"X-Api-Key": api_key},
-		params=params
+		f"{api_root}{endpoint}", headers={"X-Api-Key": api_key}, params=params
 	)
-	# Check valid response status
 	response.raise_for_status()
+
 	return response.json()
+
 
 def get_all(endpoint, filters):
 	records = {}
-	page = 1
-	expected = None
-
 	while True:
-		result = get(endpoint, {
-			**filters, "page[size]": 250, "page[number]": page,
-			"sort": "lastModifiedDate,documentId",
-		})
+		for page in range(1, 21):
+			params = {
+				**filters,
+				"page[size]": 250,
+				"page[number]": page,
+				"sort": "lastModifiedDate,documentId",
+			}
+			result = get(endpoint, params)
+			batch = result["data"]
 
-		batch = result["data"]
-		total = result["meta"]["totalElements"]
+			for record in batch:
+				records[record["id"]] = record
 
-		if expected is None:
-			expected = total
+			if page * 250 >= result["meta"]["totalElements"]:
+				return list(records.values())
 
-		records.update({item["id"]: item for item in batch})
+		# After page 20, start the next query
+		stamp = pd.Timestamp(batch[-1]["attributes"]["lastModifiedDate"])
+		boundary = stamp.tz_convert("America/New_York").strftime("%Y-%m-%d %H:%M:%S")
+		filters = {**filters, "filter[lastModifiedDate][ge]": boundary}
 
-		if page * 250 >= total:
-			return list(records.values())
-
-		# API Documentation recommends timestamping for bulk downloads
-		if page == 20:
-			stamp = pd.Timestamp(batch[-1]["attributes"]["lastModifiedDate"])
-			local = stamp.tz_convert("America/New_York")
-			boundary = local.strftime("%Y-%m-%d %H:%M:%S")
-			filters = {**filters, "filter[lastModifiedDate][ge]": boundary}
-			page = 0
-		page += 1
 
 def comments_for_docket(docket_id, allow_duplicates=False):
 	csv_path = data_path / f"{docket_id}.csv"
 
-	# Checks for stored data and exits request if it already exists
 	if csv_path.is_file():
 		return pd.read_csv(csv_path, dtype=str, keep_default_na=False)
 
 	comments = {}
+	documents = get_all("documents", {"filter[docketId]": docket_id})
 
-	for document in get_all("documents", {"filter[docketId]": docket_id}):
+	for document in documents:
 
-		summaries = get_all("comments", {
-			"filter[commentOnId]": document["attributes"]["objectId"],
-		})
+		object_id = document["attributes"]["objectId"]
+		summaries = get_all("comments", {"filter[commentOnId]": object_id})
 
 		for summary in summaries:
 			comment_id = summary["id"]
 
-			if comment_id in comments and not allow_duplicates:
+			if not allow_duplicates and comment_id in comments:
 				continue
 
 			detail = get(f"comments/{comment_id}", {"include": "attachments"})
 
-			comments[comment_id] = {
-				**detail["data"],
-				"attachments": detail.get("included", []),
-				"source_document": document,
-				"search_result": summary,
-				"response_metadata": {
-					key: value for key, value in detail.items()
-					if key not in ("data", "included")
-				},
+			row = detail["data"].copy()
+			row["attachments"] = detail.get("included", [])
+			row["source_document"] = document
+			row["search_result"] = summary
+
+			row["response_metadata"] = {
+				key: value for key, value in detail.items() if key not in ("data", "included")
 			}
+			comments[comment_id] = row
 
-	df = pd.json_normalize(list(comments.values()))
+	if comments:
+		df = pd.json_normalize(list(comments.values()))
 
-	if df.empty:
+	else:
 		df = pd.DataFrame(columns=["id"])
 
 	df.to_csv(csv_path, index=False)
