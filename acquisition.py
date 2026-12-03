@@ -10,6 +10,7 @@ load_dotenv()
 api_key = os.getenv("API_KEY")
 api_root = os.getenv("API_ROOT")
 data_path = Path(__file__).resolve().parent / "data"
+
 pd.set_option("display.max_columns", None)
 pd.set_option("display.width", 2000)
 
@@ -18,7 +19,9 @@ def get(endpoint, params=None):
 	time.sleep(4)
 
 	response = requests.get(
-		f"{api_root}{endpoint}", headers={"X-Api-Key": api_key}, params=params
+		f"{api_root}{endpoint}",
+		headers={"X-Api-Key": api_key},
+		params=params
 	)
 	response.raise_for_status()
 
@@ -54,7 +57,11 @@ def comments_for_docket(docket_id, allow_duplicates=False):
 	csv_path = data_path / f"{docket_id}.csv"
 
 	if csv_path.is_file():
-		return pd.read_csv(csv_path, dtype=str, keep_default_na=False)
+		return pd.read_csv(
+			csv_path,
+			dtype=str,
+			keep_default_na=False
+		)
 
 	comments = {}
 	documents = get_all("documents", {"filter[docketId]": docket_id})

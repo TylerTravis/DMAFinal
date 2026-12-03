@@ -52,8 +52,11 @@ def count_locations(source, state_codes):
 
 	else:
 		chunks = pd.read_csv(
-			source, usecols=["state", "city", "zip_code"],
-			dtype="string", keep_default_na=False, chunksize=250_000,
+			source,
+			usecols=["state", "city", "zip_code"],
+			dtype="string",
+			keep_default_na=False,
+			chunksize=250_000,
 		)
 
 	total = 0

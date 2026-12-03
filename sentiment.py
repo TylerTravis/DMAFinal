@@ -7,11 +7,18 @@ ANALYSIS = False
 features_csv = "data/fcc_combined_features.csv"
 
 if ANALYSIS:
-	comments = pd.read_csv(features_csv, usecols=["comment_text"])["comment_text"]
+	comments = pd.read_csv(
+		features_csv,
+		usecols=["comment_text"]
+	)["comment_text"]
 	counts = comments.value_counts().head(100)
+
 	top_comments = counts.rename_axis("comment_text").reset_index(name="filings")
 	top_comments["nn_stance"] = ""
-	top_comments.to_csv("data/nn_stance_review.csv", index=False)
+	top_comments.to_csv(
+		"data/nn_stance_review.csv",
+		index=False
+	)
 
 phrases = [
   "support net neutrality",
@@ -29,7 +36,6 @@ phrases = [
 	"internet takeover",
 	"heavy-handed"
 ]
-
 
 def features(text, tone):
 	words = text.lower().replace("’", "'").split()
